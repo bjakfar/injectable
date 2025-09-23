@@ -10,6 +10,7 @@ import 'package:collection/collection.dart';
 import 'package:glob/glob.dart';
 import 'package:glob/list_local_fs.dart';
 import 'package:injectable/injectable.dart';
+import 'package:injectable_generator/resolvers/injectable_yaml_resolver.dart';
 import 'package:path/path.dart';
 import 'package:source_gen/source_gen.dart';
 
@@ -64,12 +65,33 @@ class InjectableHolisticGenerator extends GeneratorForAnnotation<PackageDependen
       'Cannot read asset: $pubspecAssetId',
     );
 
-    final microModulesToLibraryElements = await _resolveLibraryElementsInMicroModules(
-      PubspecLocalPackageDependenciesResolver(
-        await buildStep.readAsString(pubspecAssetId),
-      ).resolvedDependencies
-        ..add(_bootstrapMicroModuleName),
-    );
+    final maybeInjectableAssetId = AssetId(_bootstrapMicroModuleName, 'lib/injectable_policy.yaml');
+
+    final allResolvedMicroModules = PubspecLocalPackageDependenciesResolver(
+      await buildStep.readAsString(pubspecAssetId),
+    ).resolvedDependencies
+      ..add(_bootstrapMicroModuleName);
+
+    if (await buildStep.canRead(maybeInjectableAssetId)) {
+      final groupedExcludedModules = InjectableYamlResolver(
+        await buildStep.readAsString(maybeInjectableAssetId),
+      ).groupedExcludedModules;
+
+      final valueMicroModulesToBeExcluded = groupedExcludedModules.values.flattenedToList;
+      final allReferencedInjectableYamlMicroModules = groupedExcludedModules.keys.toList()
+        ..addAll(valueMicroModulesToBeExcluded);
+
+      if (_anyUnresolved(allReferencedInjectableYamlMicroModules, allResolvedMicroModules)) {
+        throw InvalidGenerationSourceError(
+          'Could not resolve micro modules: ${_filterUnresolved(allReferencedInjectableYamlMicroModules, allResolvedMicroModules).join(', ')}',
+        );
+      }
+
+      allResolvedMicroModules
+          .removeWhere((resolvedMicroModule) => valueMicroModulesToBeExcluded.contains(resolvedMicroModule));
+    }
+
+    final microModulesToLibraryElements = await _resolveLibraryElementsInMicroModules(allResolvedMicroModules);
 
     final allLibraryElements = microModulesToLibraryElements.values.flattened.toList();
 
@@ -136,5 +158,13 @@ class InjectableHolisticGenerator extends GeneratorForAnnotation<PackageDependen
     }
 
     return uri.pathSegments.first;
+  }
+
+  bool _anyUnresolved(Iterable<String> dependenciesToCheck, List<String> resolvedMicroModules) {
+    return dependenciesToCheck.every((keyModule) => resolvedMicroModules.contains(keyModule)) == false;
+  }
+
+  Iterable<String> _filterUnresolved(Iterable<String> dependenciesToCheck, List<String> resolvedMicroModules) {
+    return dependenciesToCheck.whereNot((keyModule) => resolvedMicroModules.contains(keyModule));
   }
 }
