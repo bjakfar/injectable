@@ -400,7 +400,18 @@ class ExternalModule {
 /// Marks a bootstrapping library to generate micro module injection
 @Target({TargetKind.library})
 class PackageDependenciesLoader {
-  const PackageDependenciesLoader();
+  final String? pubspecPolicySectionName;
+
+  const PackageDependenciesLoader({this.pubspecPolicySectionName});
 }
 
 const packageDependenciesLoader = PackageDependenciesLoader();
+
+/// Marks a class which must have been implemented somewhere.
+/// It will only be considered within [InjectableHolisticGenerator].
+@Target({TargetKind.type})
+class RequiredInterface {
+  const RequiredInterface();
+}
+
+const requiredInterface = RequiredInterface();
